@@ -2,6 +2,8 @@
 
 CoopDev shares project decisions between Claude Code sessions. Each prompt loads the decisions for your team's room. When Claude proposes a decision that contradicts an existing one, the server logs the conflict and keeps the existing decision in the contract. A person then settles the conflict on the dashboard, and every teammate's agent is told about the change on its next prompt.
 
+> **New: the fit check.** A Claude Code plugin that tells you early when your team's unfinished work doesn't fit together. One command to install, no server and no room. It works separately from everything below. See [plugin/README.md](plugin/README.md), or test it step by step with [plugin/TESTING.md](plugin/TESTING.md).
+
 ## Start here
 
 You only need to type one command, once. After that, talk to Claude, or use the short `./coopdev` shortcut.

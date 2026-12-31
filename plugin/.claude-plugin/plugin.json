@@ -1,0 +1,6 @@
+{
+  "name": "coopdev",
+  "version": "0.1.0",
+  "description": "After each Claude turn, checks that everyone's unfinished work still fits together",
+  "author": { "name": "CoopDev" }
+}

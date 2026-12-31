@@ -1,0 +1,12 @@
+{
+  "name": "coopdev",
+  "description": "CoopDev: find out early when your team's unfinished work doesn't fit together",
+  "owner": { "name": "CoopDev" },
+  "plugins": [
+    {
+      "name": "coopdev",
+      "source": "./plugin",
+      "description": "After each Claude turn, checks that everyone's unfinished work still fits together"
+    }
+  ]
+}
