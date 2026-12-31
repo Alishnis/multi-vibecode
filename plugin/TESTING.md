@@ -232,22 +232,20 @@ gh repo create coopdev-test --private --source . --push
 
 On GitHub, open the new repository, then **Settings → Collaborators → Add people**, and add person B. **B must accept the invitation** (it comes by email).
 
-### 2.2 Person A: send the plugin to person B
+### 2.2 Both: install the plugin
 
-The plugin is not on GitHub yet, so send it as a file. In the `multi-vibecode` folder:
+Each person runs this once:
 
 ```bash
-zip -qr ~/Desktop/coopdev-plugin.zip plugin -x '*__pycache__*'
+claude plugin install coopdev --marketplace Alishnis/multi-vibecode
 ```
 
-Send `coopdev-plugin.zip` to B with AirDrop or a chat. B saves it in Downloads and double-clicks it. B now has `~/Downloads/plugin`.
+✅ **Pass:** it says "Successfully installed plugin". Person B's time counts towards the two-minute goal in 2.4, so note how long it took.
 
 ### 2.3 Person A: turn it on
 
-Replace the path if your `multi-vibecode` folder is somewhere else:
-
 ```bash
-cd ~/coopdev-laptops && claude --plugin-dir ~/Desktop/hacks/CoopDev/multi-vibecode/plugin
+cd ~/coopdev-laptops && claude
 ```
 
 ```text
@@ -268,10 +266,10 @@ gh repo clone NAME/coopdev-test ~/coopdev-laptops
 ```
 
 ```bash
-cd ~/coopdev-laptops && claude --plugin-dir ~/Downloads/plugin
+cd ~/coopdev-laptops && claude
 ```
 
-✅ **Pass:** after B trusts the folder, a message says "CoopDev is on in this project". **Stop the timer.** The goal is under two minutes.
+✅ **Pass:** after B trusts the folder, a message says "CoopDev is on in this project". **Stop the timer** and add the install time from 2.2. The goal is under two minutes in all.
 
 ### 2.5 The main test again, on two laptops
 
@@ -344,7 +342,7 @@ cat .git/coopdev/log.txt
 | No warning in 1.3 or 2.5 | Ask "does everything fit together?". If it now finds the break, the check works but the automatic wake-up did not: note that down. If it says everything fits, Claude missed the break: note that too. |
 | "Nobody else has unfinished work here" | The other person's Claude has not finished a turn yet, or that person has already pushed the work. |
 | "CoopDev is not on in this project" | `.coopdev.json` is missing. Run `git pull`, or say "turn on CoopDev here". |
-| Claude doesn't know `/coopdev:status` | Claude was opened without the plugin. Close it and use the full command with `--plugin-dir`. |
+| Claude doesn't know `/coopdev:status` | Claude was opened without the plugin. In Part 1, close it and use the full command with `--plugin-dir`. In Part 2, run the install command from 2.2, then open Claude again. |
 | "Could not confirm that the repository is private" | Check the internet connection, run `gh auth login`, and try again. |
 | `git push failed` in the log | Run `git push` yourself. If it asks for a password, run `gh auth login`, then `gh auth setup-git`. B may not have accepted the invitation. |
 | "coopdev-fit already exists" | You have run the practice setup before. See Clean up. |
@@ -357,14 +355,4 @@ Close the Claude windows first. This deletes the practice project:
 rm -rf ~/coopdev-fit
 ```
 
-After Part 2, each person can also delete `~/coopdev-laptops`. Delete the test repository on GitHub under **Settings → Delete this repository**.
-
-## Later: the one-command install
-
-Once the plugin is on GitHub, nobody needs the zip file or `--plugin-dir`. Each person runs this once:
-
-```bash
-claude plugin install coopdev --marketplace Alishnis/multi-vibecode
-```
-
-Repeat Part 2 with it before you show it to anyone.
+After Part 2, each person can also delete `~/coopdev-laptops`, and remove the plugin with `claude plugin uninstall coopdev` if they don't want to keep it. Delete the test repository on GitHub under **Settings → Delete this repository**.
