@@ -1180,6 +1180,16 @@ class Resolution(RoomAuthor):
     action: Literal["keep", "replace"]
 
 
+@app.post("/people")
+def join_room(who: RoomAuthor) -> dict:
+    """The installer calls this, so teammates see each other before the first prompt.
+
+    Not GET /contract with a name: that also marks waiting messages as read.
+    """
+    touch_person(who.room, who.author)
+    return {"people": load_people(who.room)}
+
+
 @app.post("/rooms/key")
 def set_room_key(claim: RoomKey) -> dict:
     """Give a room its team key. Works once: the first key set for a room stays."""

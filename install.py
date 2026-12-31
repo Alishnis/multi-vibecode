@@ -24,10 +24,12 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SOURCE / "coord"))
+from summary import clean  # noqa: E402
 from tc_http import urlopen  # noqa: E402  (HTTPS that also works on Macs without certificates)
 
 FILES_TO_COPY = [
@@ -190,6 +192,7 @@ def update_gitignore(target: Path) -> None:
 
 
 def check_server(me: dict) -> None:
+    """Check the address, and add this person to the room so teammates see them right away."""
     query = urllib.parse.urlencode({"room": me["room"]})
     try:
         with urlopen(f"{me['server']}/contract?{query}", timeout=30) as response:
@@ -199,6 +202,18 @@ def check_server(me: dict) -> None:
         print(f"  WARNING: could not reach {me['server']} ({type(error).__name__}).")
         print("  The files are installed. Check the address, or start the server, then try a prompt.")
         print("  A free hosted server sleeps when idle: open its address in a browser to wake it.")
+        return
+    request = urllib.request.Request(
+        f"{me['server']}/people", data=json.dumps({"room": me["room"], "author": me["name"]}).encode(),
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urlopen(request, timeout=30) as response:
+            names = [person["name"] for person in json.load(response)["people"]]
+    except Exception:  # an older server: the person appears after their first prompt instead
+        print("  Your teammates will see you after your first message to Claude.")
+        return
+    others = [clean(name, 50) for name in names if name.lower() != me["name"].lower()]
+    print(f"  you joined the room. Teammates here: {', '.join(others) or 'nobody else yet'}")
 
 
 def main() -> None:

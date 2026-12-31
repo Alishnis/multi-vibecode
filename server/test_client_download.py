@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -72,6 +74,43 @@ class ClientDownloadTest(unittest.TestCase):
             hooks = json.loads((project / ".claude/settings.json").read_text())["hooks"]
             self.assertIn("UserPromptSubmit", hooks)
             self.assertIn("coopdev", json.loads((project / ".mcp.json").read_text())["mcpServers"])
+
+    def test_setup_adds_the_person_to_the_room(self):
+        def ask_server(request, timeout):
+            url = getattr(request, "full_url", request)
+            path = url.removeprefix("http://team.test")
+            reply = client.post(path, content=request.data, headers={"Content-Type": "application/json"}) \
+                if hasattr(request, "data") else client.get(path)
+            reply.raise_for_status()
+            return io.BytesIO(reply.content)
+
+        def set_up(name):
+            with patch.object(install, "urlopen", ask_server), redirect_stdout(io.StringIO()) as out:
+                install.check_server({"name": name, "room": "demo", "server": "http://team.test"})
+            return out.getvalue()
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(server, "DB_PATH", Path(directory) / "test.db"):
+            server.create_tables()
+            client = TestClient(server.app)
+            self.assertIn("Teammates here: nobody else yet", set_up("Ali"))
+            client.post("/messages", json={"room": "demo", "author": "Ali", "text": "The demo is at 3pm"})
+            self.assertIn("Teammates here: Ali", set_up("Mei"))
+            self.assertIn("Teammates here: Ali", set_up("Mei"))  # running setup again adds nobody twice
+            people = client.get("/state", params={"room": "demo"}).json()["people"]
+            self.assertEqual([person["name"] for person in people], ["Ali", "Mei"])
+            # Joining is not reading: the message still reaches Mei's agent with the first prompt.
+            text = client.get("/contract", params={"room": "demo", "name": "Mei"}).json()["text"]
+            self.assertIn("The demo is at 3pm", text)
+
+    def test_setup_works_with_a_server_that_cannot_add_people_yet(self):
+        def older_server(request, timeout):
+            if hasattr(request, "data"):
+                raise OSError("404")
+            return io.BytesIO(b'{"decisions": []}')
+
+        with patch.object(install, "urlopen", older_server), redirect_stdout(io.StringIO()) as out:
+            install.check_server({"name": "Ali", "room": "demo", "server": "http://team.test"})
+        self.assertIn("after your first message to Claude", out.getvalue())
 
     def test_public_homepage_and_legacy_room_links(self):
         client = TestClient(server.app)
