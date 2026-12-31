@@ -20,7 +20,9 @@ python3 -m zipfile -e "$folder/client.zip" "$folder"
 # -r is true even where no terminal exists (CI, some ssh sessions), so try to open it.
 if (exec </dev/tty) 2>/dev/null; then
   # ${args[@]+...} keeps the Mac's old bash 3.2 from failing on an empty list.
-  python3 "$folder/install.py" . --guided ${args[@]+"${args[@]}"} </dev/tty
+  # Use the terminal's real name: Claude Code cannot start on a Mac when its input is /dev/tty.
+  terminal=$(tty <&2) || terminal=/dev/tty
+  python3 "$folder/install.py" . --guided ${args[@]+"${args[@]}"} <"$terminal"
 else
   echo "Open Terminal in your project folder and run this command again. Setup needs your answers."
   exit 1

@@ -1,10 +1,13 @@
 """Run with python -m unittest server.test_pages. No API key needed."""
 
 import os
+import pty
+import re
 import stat
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,7 +44,6 @@ class PagesTest(unittest.TestCase):
 
     def test_the_stylesheet_address_is_made_from_the_stylesheet(self):
         import hashlib
-        import re
         expected = hashlib.sha256((server.PROJECT_ROOT / "server/design.css").read_bytes()).hexdigest()[:10]
         for address in ("/", "/app"):
             self.assertIn(f"design.css?v={expected}", self.client.get(address).text)
@@ -80,6 +82,32 @@ class InstallScriptTest(unittest.TestCase):
         run, asked = self.run_script()
         self.assertNotIn("unbound variable", run.stderr)
         self.assertEqual(asked, ["https://team-contract.onrender.com/client.zip"])
+
+    def test_setup_gets_the_real_terminal(self):
+        # Claude Code, opened at the end of setup, crashes on a Mac when its input is /dev/tty.
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with zipfile.ZipFile(folder / "stub.zip", "w") as client:
+            client.writestr("install.py", "import os; print('input is', os.ttyname(0), 'and output', os.ttyname(1))")
+        stub = folder / "curl"
+        stub.write_text(f'#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp "{folder}/stub.zip" "$2"\n')
+        stub.chmod(0o755)
+        shell = "/bin/bash" if Path("/bin/bash").exists() else "bash"
+        pid, terminal = pty.fork()
+        if pid == 0:  # the way people run it: the script arrives through a pipe
+            os.environ["PATH"] = f"{folder}:{os.environ['PATH']}"
+            os.execvp("sh", ["sh", "-c", f'cat "{INSTALL_SH}" | {shell}'])
+        shown = b""
+        try:
+            while chunk := os.read(terminal, 4096):
+                shown += chunk
+        except OSError:  # how Linux says that the other side closed
+            pass
+        os.close(terminal)
+        self.assertEqual(os.waitpid(pid, 0)[1], 0, shown)
+        found = re.search(rb"input is (\S+) and output (\S+)", shown)
+        self.assertTrue(found, shown)
+        self.assertEqual(found[1], found[2])
+        self.assertNotEqual(found[1], b"/dev/tty")
 
     def test_the_script_has_no_syntax_errors(self):
         self.assertEqual(subprocess.run(["bash", "-n", str(INSTALL_SH)]).returncode, 0)
