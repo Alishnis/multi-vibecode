@@ -1,12 +1,16 @@
 """Report Claude Code edits to the team, and warn before an overlapping edit.
 
-Claude Code runs this script at three moments (see .claude/settings.json):
+Claude Code runs this script at these moments (see .claude/settings.json):
 
   after a Read          remember, on this computer only, when this session read the file
   after an edit         tell the room: file, teammate, branch, session, and a short
                         summary of the change (line counts and new names)
   before an edit        ask the room whether a teammate changed the same file in the
                         last 30 minutes, or claimed it, and say which kind of overlap it is
+  around a command      a terminal command can change files too, so look at the project
+                        before and after it (coord/command_changes.py) and report each
+                        changed file like an edit. There is no warning before a command:
+                        nobody can tell in advance which files it will write
 
 The edit report also carries the changed lines (at most 4,000 characters), so
 the server's free small model can write a one-sentence summary. The server
@@ -56,7 +60,9 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -65,6 +71,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "coord"))
 
 TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+COMMAND_TOOLS = {"Bash", "PowerShell"}
+COMMAND_FILES = 20            # most files reported for one command, such as a formatter
 ENDPOINTS = {"PreToolUse": "/files/check", "PostToolUse": "/files/edits"}
 STATE_DIR = ROOT / "coord/.state"                       # kept out of git by the installer
 NOTICE_SECONDS = 600
@@ -354,6 +362,98 @@ def start_project_sync() -> None:
         pass
 
 
+# ------------------------------------------------ files a terminal command changed
+
+def load_reported() -> dict:
+    try:
+        data = json.loads((STATE_DIR / "reported.json").read_text())
+    except (OSError, ValueError):
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def remember_reported(hashes: dict) -> None:
+    """Note what was just reported, so a command running at the same time does not report it again."""
+    recent = time.time() - 3600
+    kept = {path: seen for path, seen in load_reported().items() if seen[1] > recent}
+    kept.update({path: [value, time.time()] for path, value in hashes.items()})
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        (STATE_DIR / "reported.json").write_text(json.dumps(kept))
+    except OSError:
+        pass
+
+
+def command_edit(edit: dict) -> dict:
+    """What one changed file adds to its report: the same fields as for an edit tool."""
+    path, old, new = edit["path"], edit["old"], edit["new"]
+    if edit["deleted"]:
+        lines = old.splitlines() if old else []
+        diff = cut_diff(["@@ file deleted @@"] + ["-" + line for line in lines])
+        return {"summary": "deleted the file", "change": "\n".join("-" + line for line in lines)[:CHANGE_LIMIT] or None,
+                "diff": None if SECRET_NAMES.search(Path(path).name) else diff}
+    if new is None or (old is None and not edit["created"]):
+        return {"summary": None, "change": None, "diff": None}
+    if edit["created"]:
+        tool, tool_input = "Write", {"content": new}
+        diff = live_diff(path, {"tool_name": tool, "tool_input": tool_input})
+    else:
+        lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=3))[2:]
+        tool, tool_input = "Edit", {
+            "old_string": "\n".join(line[1:] for line in lines if line.startswith("-")),
+            "new_string": "\n".join(line[1:] for line in lines if line.startswith("+")),
+        }
+        diff = cut_diff(lines)
+    return {"summary": change_summary(tool, tool_input), "change": changed_lines(path, tool, tool_input), "diff": diff}
+
+
+def run_command(event: dict) -> None:
+    """Before a terminal command: note how the files are. After it: report the ones it changed."""
+    command_id = event.get("tool_use_id")
+    if not isinstance(command_id, str) or not command_id:
+        return
+    import command_changes
+
+    if event.get("hook_event_name") == "PreToolUse":
+        command_changes.before(command_id)
+        return
+    edits, moved, started = command_changes.after(command_id)
+    seen = load_reported()
+    hashes = {edit["path"]: content_hash(edit["path"]) for edit in edits}
+    edits = [edit for edit in edits if not (
+        edit["path"] in seen and seen[edit["path"]][0] == hashes[edit["path"]] and seen[edit["path"]][1] >= started)]
+    if not edits and not moved:
+        return
+    me = json.loads((ROOT / "coord/me.json").read_text())
+    base = base_report(me)
+    remember_reported({edit["path"]: hashes[edit["path"]] for edit in edits[:COMMAND_FILES]})
+
+    def report(edit: dict) -> dict:
+        path, parts = edit["path"], command_edit(edit)
+        payload = {
+            **base, "path": path, "session": session_tag(event), "checkout_id": checkout_id(),
+            "content_hash": hashes[path], "blob": git_blob(path), "tool": event["tool_name"], "summary": parts["summary"],
+        }
+        if me.get("ai_summary") is not False:
+            payload["change"] = parts["change"]
+            if me.get("live") is not False:
+                payload.update(diff=parts["diff"], content=file_text(path))
+        return send(me, "/files/edits", payload)
+
+    checkout_id()  # makes the key once, before several reports need it
+    with ThreadPoolExecutor(8) as pool:
+        replies = list(pool.map(report, edits[:COMMAND_FILES]))
+    # The code view also needs what was not in a report: deleted, long and
+    # extra files, and files that came from Git. It has them only if it was
+    # filled before, which live-sync.json shows.
+    rest = moved or len(edits) > COMMAND_FILES or any(
+        edit["deleted"] or file_text(edit["path"]) is None for edit in edits)
+    filled = (STATE_DIR / "live-sync.json").is_file()
+    if any(isinstance(reply, dict) and reply.get("sync") is True for reply in replies) or (rest and filled):
+        if me.get("live") is not False and me.get("ai_summary") is not False:
+            start_project_sync()
+
+
 # ------------------------------------------- what this session has read, locally
 
 def reads_file(event: dict) -> Path | None:
@@ -637,8 +737,35 @@ def unavailable_output() -> dict:
     }}
 
 
+def base_report(me: dict) -> dict:
+    """Who is reporting, and from which repository and branch."""
+    from git_sync import github_repository
+
+    remote = git("remote", "get-url", "origin")
+    try:
+        repository = github_repository(remote) if remote else None
+    except ValueError:
+        repository = None
+    return {"room": me["room"], "author": me["name"], "repository": repository,
+            "branch": git("branch", "--show-current") or None}
+
+
+def send(me: dict, endpoint: str, payload: dict) -> dict:
+    from tc_http import urlopen
+
+    request = urllib.request.Request(
+        me["server"].rstrip("/") + endpoint, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"}, method="POST",
+    )
+    with urlopen(request, timeout=2) as response:
+        return json.load(response)
+
+
 def run(event: dict) -> dict | None:
     name = event.get("hook_event_name") if isinstance(event, dict) else None
+    if name in ("PreToolUse", "PostToolUse", "PostToolUseFailure") and event.get("tool_name") in COMMAND_TOOLS:
+        run_command(event)
+        return None
     if name == "PostToolUse" and event.get("tool_name") == "Read":
         path = edited_path(event, {"Read"})
         if path:
@@ -648,23 +775,13 @@ def run(event: dict) -> dict | None:
     endpoint = ENDPOINTS.get(name)
     if not endpoint or not path:
         return None
-    # Imported here so that a missing helper file is reported like any other
-    # failure (a quiet note) instead of crashing the hook.
-    from git_sync import github_repository
-    from tc_http import urlopen
-
+    # base_report and send import their helpers late, so that a missing helper
+    # file is reported like any other failure instead of crashing the hook.
     me = json.loads((ROOT / "coord/me.json").read_text())
-    remote = git("remote", "get-url", "origin")
-    try:
-        repository = github_repository(remote) if remote else None
-    except ValueError:
-        repository = None
-    payload = {
-        "room": me["room"], "author": me["name"], "path": path,
-        "repository": repository, "branch": git("branch", "--show-current") or None,
-    }
+    payload = {**base_report(me), "path": path}
     if name == "PostToolUse":
         remember_read(event, path)  # this session wrote it, so it knows what is there
+        remember_reported({path: content_hash(path)})
         payload.update(
             session=session_tag(event), checkout_id=checkout_id(), content_hash=content_hash(path),
             blob=git_blob(path),
@@ -675,12 +792,7 @@ def run(event: dict) -> dict | None:
             if me.get("live") is not False:
                 payload["diff"] = live_diff(path, event)
                 payload["content"] = file_text(path)
-    request = urllib.request.Request(
-        me["server"].rstrip("/") + endpoint, data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
-    with urlopen(request, timeout=2) as response:
-        result = json.load(response)
+    result = send(me, endpoint, payload)
     if name == "PostToolUse" and isinstance(result, dict) and "diff" in payload:
         too_long = payload.get("content") is None and not SECRET_NAMES.search(Path(path).name)
         if result.get("sync") is True or (too_long and "sync" in result):
@@ -701,7 +813,8 @@ if __name__ == "__main__":
         if output:
             print(json.dumps(output))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, ImportError) as error:
-        if isinstance(event, dict) and event.get("hook_event_name") == "PreToolUse":
+        if (isinstance(event, dict) and event.get("hook_event_name") == "PreToolUse"
+                and event.get("tool_name") not in COMMAND_TOOLS):
             output = unavailable_output()
             try:
                 me = json.loads((ROOT / "coord/me.json").read_text())

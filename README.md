@@ -248,7 +248,16 @@ Rerun the installer and restart Claude Code in each teammate's project. Use the 
 
 ### What is reported after each edit
 
-When Claude Code successfully edits a file using Edit, Write, MultiEdit, or NotebookEdit, a hook reports it to the room. Nobody has to do anything. The report holds:
+When Claude Code successfully edits a file using Edit, Write, MultiEdit, or NotebookEdit, a hook reports it to the room. Nobody has to do anything.
+
+Files that a **terminal command** changes (`printf ... > app.js`, `sed -i`, a formatter) are reported the same way. The hook looks at the project before and after each command, and compares. Some limits:
+
+- There is no warning *before* a command, because nobody can tell in advance which files it will write. Teammates are still warned about the files it changed.
+- Files that only came from Git (pull, switch, restore) are not edits and are not reported. Files Git ignores are not reported either.
+- At most 20 files are reported for one command. The code view still gets the rest.
+- Changes made by a command that keeps running in the background are missed.
+
+The report holds:
 
 | Field | Example | Notes |
 | --- | --- | --- |
@@ -273,7 +282,7 @@ Nothing else changes: the files stay on each person's computer and still travel 
 - Anyone who knows the room name can read the feed, like the rest of the dashboard. Do not use it for code that must stay private.
 - To keep your diffs off the feed, add `"live": false` to `coord/me.json`. `"ai_summary": false` also keeps them home. Files that usually hold secrets (`.env`, key files) are never sent.
 - Edits made through a remote MCP link do not appear, because a link has no hooks.
-- Teammates who installed before this feature must run the installer again to get the new hook.
+- Teammates who installed before this feature, or before it covered terminal commands, must run the installer again and restart Claude Code.
 
 ### Code view (read-only)
 

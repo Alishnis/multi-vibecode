@@ -40,6 +40,12 @@ TOOL_FILES = {".mcp.json", "tc", "coopdev"}
 SKIP_FOLDERS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".idea"}
 
 
+def shareable(path: str) -> bool:
+    """A project file's path that the room can hold: not the CoopDev tool, and no odd characters."""
+    return (bool(path) and not path.startswith(TOOL_PATHS) and path not in TOOL_FILES
+            and path.isprintable() and "\\" not in path and ":" not in path and len(path) <= 500)
+
+
 def project_files() -> list[str]:
     """Project-relative paths: what Git tracks plus new files it does not ignore."""
     try:
@@ -54,10 +60,7 @@ def project_files() -> list[str]:
         for folder, folders, names in os.walk(ROOT):
             folders[:] = [name for name in folders if name not in SKIP_FOLDERS and not name.startswith(".")]
             paths += [(Path(folder) / name).relative_to(ROOT).as_posix() for name in names]
-    kept = [path for path in paths
-            if path and not path.startswith(TOOL_PATHS) and path not in TOOL_FILES
-            and path.isprintable() and "\\" not in path and ":" not in path and len(path) <= 500
-            and (ROOT / path).is_file()]
+    kept = [path for path in paths if shareable(path) and (ROOT / path).is_file()]
     return sorted(set(kept))[:MAX_FILES]
 
 

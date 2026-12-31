@@ -45,6 +45,7 @@ CLIENT_FILES = (
     "coord/team.py",
     "coord/summary.py",
     "coord/live_sync.py",
+    "coord/command_changes.py",
     "coord/me.example.json",
     "tc",
     "coopdev",

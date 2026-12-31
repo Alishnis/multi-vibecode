@@ -10,6 +10,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/coord/hooks/file_activity.py\" command",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -29,6 +39,28 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR}/coord/hooks/file_activity.py\" read",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/coord/hooks/file_activity.py\" command",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/coord/hooks/file_activity.py\" command",
             "timeout": 5
           }
         ]

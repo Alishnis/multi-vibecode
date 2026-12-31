@@ -41,6 +41,7 @@ FILES_TO_COPY = [
     "coord/team.py",
     "coord/summary.py",
     "coord/live_sync.py",
+    "coord/command_changes.py",
     "coord/me.example.json",
     "tc",
     "coopdev",
